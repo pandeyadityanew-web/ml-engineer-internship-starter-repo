@@ -1,63 +1,133 @@
+
 """
-Attenomy ML Engineering : Data Cleaning Pipeline CLI
-Executes reproducible, defensive cleaning on raw telemetry data
-and exports normalized data to Snappy-compressed Parquet.
+Attenomy ML Engineering: Data Cleaning Pipeline
+Cleans raw telemetry data and exports Snappy-compressed Parquet.
 """
 
 import argparse
 import os
-import sys
 import pandas as pd
-from src.utils import load_data, summarize_dataframe_health
+
+from src.utils import load_data, summarize_dataframe_health, train_val_test_split
 
 
 def clean_telemetry_pipeline(input_path: str, output_path: str) -> None:
-    """
-    Executes end-to-end cleaning and schema normalization.
-    """
-    print(f"[1/4] Ingesting raw telemetry dataset: {input_path}")
+    """Clean telemetry data using training-only imputation statistics."""
+
+    print("[1/5] Loading raw dataset...")
     df = load_data(input_path)
-    initial_health = summarize_dataframe_health(df)
-    print(f"      Rows: {initial_health['row_count']:,} | Columns: {initial_health['column_count']} | Memory: {initial_health['memory_mb']} MB")
-    
-    print("[2/4] Handling missing values and schema anomalies...")
-    # Clean string columns
-    str_cols = df.select_dtypes(include=["object"]).columns
-    for col in str_cols:
-        df[col] = df[col].astype(str).str.strip()
-        df[col] = df[col].replace({"nan": "UNKNOWN", "None": "UNKNOWN", "": "UNKNOWN"})
-        
-    # Numeric imputation with median
-    num_cols = df.select_dtypes(include=["float64", "int64"]).columns
-    for col in num_cols:
-        if df[col].isnull().sum() > 0:
-            median_val = df[col].median()
-            df[col] = df[col].fillna(median_val)
-            
-    print("[3/4] Normalizing categorical encodings and timestamps...")
-    if "timestamp" in df.columns:
-        df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
-        
-    # Drop duplicates
-    dups = df.duplicated().sum()
-    if dups > 0:
-        print(f"      Removing {dups} duplicate records.")
-        df = df.drop_duplicates()
-        
-    print(f"[4/4] Exporting clean data to Parquet: {output_path}")
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    print(f"      Original shape: {df.shape}")
+
+    # Remove duplicate transaction records and reset index.
+    print("[2/5] Removing duplicates and normalizing columns...")
+    df = df.drop_duplicates(subset=["transaction_id"], keep="first")
+    df = df.reset_index(drop=True)
+
+    # Normalize categorical columns.
+    df["channel"] = df["channel"].astype("string").str.strip().str.lower()
+    df["interaction_type"] = (
+        df["interaction_type"].astype("string").str.strip().str.lower()
+    )
+    df["region"] = df["region"].astype("string").str.strip().str.lower()
+
+    # Preserve missing error codes as a meaningful success category.
+    df["error_code"] = (
+        df["error_code"]
+        .astype("string")
+        .str.strip()
+        .str.upper()
+        .replace("", pd.NA)
+        .fillna("NO_ERROR")
+    )
+
+    # Normalize client tier labels.
+    df["client_tier"] = (
+        df["client_tier"].astype("string").str.strip().str.lower()
+    )
+    df["client_tier"] = df["client_tier"].replace("", pd.NA)
+    df["client_tier"] = df["client_tier"].map(
+        {
+            "starter": "Starter",
+            "pro": "Pro",
+            "enterprise": "Enterprise",
+            "vip": "VIP",
+        }
+    ).fillna(df["client_tier"])
+
+    # Convert timestamp to datetime.
+    df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce", utc=True)
+
+    # Convert invalid and negative session durations into missing values.
+    df["session_duration_sec"] = pd.to_numeric(
+        df["session_duration_sec"], errors="coerce"
+    )
+    df.loc[df["session_duration_sec"] < 0, "session_duration_sec"] = pd.NA
+
+    print("[3/5] Creating stratified train/validation/test splits...")
+
+    train_df, val_df, test_df = train_val_test_split(
+        df,
+        train_ratio=0.70,
+        val_ratio=0.15,
+        test_ratio=0.15,
+        stratify_col="is_anomaly",
+        seed=42,
+    )
+
+    # Fit imputation statistics ONLY on training data.
+    duration_median = train_df["session_duration_sec"].median()
+
+    client_tier_mode = train_df["client_tier"].mode()
+    client_tier_fill = (
+        client_tier_mode.iloc[0] if not client_tier_mode.empty else "Starter"
+    )
+
+    print("[4/5] Applying training-derived imputation values...")
+
+    df["session_duration_sec"] = df["session_duration_sec"].fillna(
+        duration_median
+    )
+    df["client_tier"] = df["client_tier"].fillna(client_tier_fill)
+
+    # Final validation.
+    assert df["session_duration_sec"].isna().sum() == 0
+    assert df["client_tier"].isna().sum() == 0
+    assert (df["session_duration_sec"] >= 0).all()
+    assert df["is_anomaly"].isin([0, 1]).all()
+
+    print("[5/5] Exporting cleaned dataset...")
+
+    output_dir = os.path.dirname(output_path) or "."
+    os.makedirs(output_dir, exist_ok=True)
+
     df.to_parquet(output_path, compression="snappy", index=False)
-    
-    final_health = summarize_dataframe_health(df)
-    print(f"      SUCCESS: Clean Parquet generated ({final_health['row_count']:,} rows).")
+
+    print(f"      Cleaned shape: {df.shape}")
+    print(f"      Training rows: {len(train_df)}")
+    print(f"      Validation rows: {len(val_df)}")
+    print(f"      Test rows: {len(test_df)}")
+    print(f"      Session duration median: {duration_median:.2f}")
+    print(f"      Client tier imputation: {client_tier_fill}")
+    print(f"      Missing values remaining:\n{df.isna().sum()}")
+    print(f"      SUCCESS: Saved to {output_path}")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Attenomy Telemetry Cleaning Pipeline")
-    parser.add_argument("--input", default="data/raw/attenomy_telemetry_raw.csv", help="Input dataset path")
-    parser.add_argument("--output", default="data/clean/clean.parquet", help="Output Parquet path")
+    parser = argparse.ArgumentParser(
+        description="Attenomy Telemetry Cleaning Pipeline"
+    )
+    parser.add_argument(
+        "--input",
+        default="data/raw/attenomy_telemetry_raw.csv",
+        help="Input dataset path",
+    )
+    parser.add_argument(
+        "--output",
+        default="data/clean/clean.parquet",
+        help="Output Parquet path",
+    )
+
     args = parser.parse_args()
-    
     clean_telemetry_pipeline(args.input, args.output)
 
 
