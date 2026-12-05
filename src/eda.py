@@ -1,16 +1,14 @@
-
 """
 Attenomy ML Engineering: Week 1 EDA
 Generates eight visualizations and two statistical hypothesis tests.
 """
 
 import os
-import pandas as pd
+
 import matplotlib.pyplot as plt
+import pandas as pd
 import seaborn as sns
-
-from scipy.stats import mannwhitneyu, chi2_contingency
-
+from scipy.stats import chi2_contingency, mannwhitneyu
 
 DATA_PATH = "data/clean/clean.parquet"
 FIGURE_DIR = "reports/figures"
@@ -29,11 +27,7 @@ def main():
 
     def save_plot(filename):
         plt.tight_layout()
-        plt.savefig(
-            os.path.join(FIGURE_DIR, filename),
-            dpi=150,
-            bbox_inches="tight"
-        )
+        plt.savefig(os.path.join(FIGURE_DIR, filename), dpi=150, bbox_inches="tight")
         plt.close()
 
     # 1. Anomaly distribution
@@ -54,9 +48,7 @@ def main():
     save_plot("02_channel_distribution.png")
 
     # 3. Anomaly rate by channel
-    channel_rates = (
-        df.groupby("channel")["is_anomaly"].mean().sort_values(ascending=False) * 100
-    )
+    channel_rates = df.groupby("channel")["is_anomaly"].mean().sort_values(ascending=False) * 100
 
     plt.figure(figsize=(8, 5))
     sns.barplot(x=channel_rates.index, y=channel_rates.values)
@@ -106,11 +98,7 @@ def main():
     save_plot("07_correlation_heatmap.png")
 
     # 8. Error code distribution
-    error_counts = (
-        df.loc[df["error_code"] != "NO_ERROR", "error_code"]
-        .value_counts()
-        .head(10)
-    )
+    error_counts = df.loc[df["error_code"] != "NO_ERROR", "error_code"].value_counts().head(10)
 
     plt.figure(figsize=(9, 5))
     if not error_counts.empty:
@@ -123,35 +111,20 @@ def main():
     save_plot("08_error_code_distribution.png")
 
     # Statistical test 1: Mann-Whitney U
-    normal_latency = df.loc[
-        df["is_anomaly"] == 0, "latency_ms"
-    ]
-    anomaly_latency = df.loc[
-        df["is_anomaly"] == 1, "latency_ms"
-    ]
+    normal_latency = df.loc[df["is_anomaly"] == 0, "latency_ms"]
+    anomaly_latency = df.loc[df["is_anomaly"] == 1, "latency_ms"]
 
-    u_stat, mw_p = mannwhitneyu(
-        normal_latency,
-        anomaly_latency,
-        alternative="two-sided"
-    )
+    u_stat, mw_p = mannwhitneyu(normal_latency, anomaly_latency, alternative="two-sided")
 
     # Statistical test 2: Chi-square
-    contingency_table = pd.crosstab(
-        df["channel"], df["is_anomaly"]
-    )
+    contingency_table = pd.crosstab(df["channel"], df["is_anomaly"])
 
-    chi2_stat, chi_p, dof, expected = chi2_contingency(
-        contingency_table
-    )
+    chi2_stat, chi_p, dof, expected = chi2_contingency(contingency_table)
 
     # Cramer's V effect size
     n = contingency_table.to_numpy().sum()
     min_dimension = min(contingency_table.shape) - 1
-    cramers_v = (
-        (chi2_stat / (n * min_dimension)) ** 0.5
-        if min_dimension > 0 else 0
-    )
+    cramers_v = (chi2_stat / (n * min_dimension)) ** 0.5 if min_dimension > 0 else 0
 
     results = f"""
 ATTENOMY WEEK 1 - EDA RESULTS
@@ -161,17 +134,17 @@ DATASET
 -------
 Rows: {len(df)}
 Columns: {len(df.columns)}
-Anomaly count: {(df['is_anomaly'] == 1).sum()}
-Normal count: {(df['is_anomaly'] == 0).sum()}
-Anomaly prevalence: {df['is_anomaly'].mean() * 100:.2f}%
+Anomaly count: {(df["is_anomaly"] == 1).sum()}
+Normal count: {(df["is_anomaly"] == 0).sum()}
+Anomaly prevalence: {df["is_anomaly"].mean() * 100:.2f}%
 
 DESCRIPTIVE STATISTICS
 ---------------------
 Session duration:
-{df['session_duration_sec'].describe()}
+{df["session_duration_sec"].describe()}
 
 Latency:
-{df['latency_ms'].describe()}
+{df["latency_ms"].describe()}
 
 ANOMALY RATE BY CHANNEL
 -----------------------

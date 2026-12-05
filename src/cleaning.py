@@ -1,4 +1,3 @@
-
 """
 Attenomy ML Engineering: Data Cleaning Pipeline
 Cleans raw telemetry data and exports Snappy-compressed Parquet.
@@ -6,9 +5,10 @@ Cleans raw telemetry data and exports Snappy-compressed Parquet.
 
 import argparse
 import os
+
 import pandas as pd
 
-from src.utils import load_data, summarize_dataframe_health, train_val_test_split
+from src.utils import load_data, train_val_test_split
 
 
 def clean_telemetry_pipeline(input_path: str, output_path: str) -> None:
@@ -25,9 +25,7 @@ def clean_telemetry_pipeline(input_path: str, output_path: str) -> None:
 
     # Normalize categorical columns.
     df["channel"] = df["channel"].astype("string").str.strip().str.lower()
-    df["interaction_type"] = (
-        df["interaction_type"].astype("string").str.strip().str.lower()
-    )
+    df["interaction_type"] = df["interaction_type"].astype("string").str.strip().str.lower()
     df["region"] = df["region"].astype("string").str.strip().str.lower()
 
     # Preserve missing error codes as a meaningful success category.
@@ -41,26 +39,26 @@ def clean_telemetry_pipeline(input_path: str, output_path: str) -> None:
     )
 
     # Normalize client tier labels.
-    df["client_tier"] = (
-        df["client_tier"].astype("string").str.strip().str.lower()
-    )
+    df["client_tier"] = df["client_tier"].astype("string").str.strip().str.lower()
     df["client_tier"] = df["client_tier"].replace("", pd.NA)
-    df["client_tier"] = df["client_tier"].map(
-        {
-            "starter": "Starter",
-            "pro": "Pro",
-            "enterprise": "Enterprise",
-            "vip": "VIP",
-        }
-    ).fillna(df["client_tier"])
+    df["client_tier"] = (
+        df["client_tier"]
+        .map(
+            {
+                "starter": "Starter",
+                "pro": "Pro",
+                "enterprise": "Enterprise",
+                "vip": "VIP",
+            }
+        )
+        .fillna(df["client_tier"])
+    )
 
     # Convert timestamp to datetime.
     df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce", utc=True)
 
     # Convert invalid and negative session durations into missing values.
-    df["session_duration_sec"] = pd.to_numeric(
-        df["session_duration_sec"], errors="coerce"
-    )
+    df["session_duration_sec"] = pd.to_numeric(df["session_duration_sec"], errors="coerce")
     df.loc[df["session_duration_sec"] < 0, "session_duration_sec"] = pd.NA
 
     print("[3/5] Creating stratified train/validation/test splits...")
@@ -78,15 +76,11 @@ def clean_telemetry_pipeline(input_path: str, output_path: str) -> None:
     duration_median = train_df["session_duration_sec"].median()
 
     client_tier_mode = train_df["client_tier"].mode()
-    client_tier_fill = (
-        client_tier_mode.iloc[0] if not client_tier_mode.empty else "Starter"
-    )
+    client_tier_fill = client_tier_mode.iloc[0] if not client_tier_mode.empty else "Starter"
 
     print("[4/5] Applying training-derived imputation values...")
 
-    df["session_duration_sec"] = df["session_duration_sec"].fillna(
-        duration_median
-    )
+    df["session_duration_sec"] = df["session_duration_sec"].fillna(duration_median)
     df["client_tier"] = df["client_tier"].fillna(client_tier_fill)
 
     # Final validation.
@@ -113,9 +107,7 @@ def clean_telemetry_pipeline(input_path: str, output_path: str) -> None:
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Attenomy Telemetry Cleaning Pipeline"
-    )
+    parser = argparse.ArgumentParser(description="Attenomy Telemetry Cleaning Pipeline")
     parser.add_argument(
         "--input",
         default="data/raw/attenomy_telemetry_raw.csv",
