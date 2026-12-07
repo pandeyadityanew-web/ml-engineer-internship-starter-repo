@@ -1,0 +1,29 @@
+ATTENOMY WEEK 1 - EDA SUMMARY
+=============================
+
+Complete dataset shape: (25000, 14)
+Training dataset shape: (17500, 14)
+Anomaly prevalence: 3.91%
+
+FINDINGS
+--------
+1. Dataset contains 17,500 training records, including 16,815 normal records and 685 anomalies.
+2. Anomaly prevalence is 3.91%, indicating class imbalance.
+3. Median session duration is 130.60 seconds.
+4. Median latency is 70.60 ms.
+5. Median payload size is 16.52 KB.
+6. Channel with the highest observed anomaly rate is web_app (4.03%).
+7. Mann-Whitney U test p-value for latency is 0.267680.
+8. Chi-square test p-value for channel is 0.822041, with Cramer's V of 0.0072.
+
+STATISTICAL TESTS
+-----------------
+Mann-Whitney U p-value: 0.267680
+Chi-square p-value: 0.822041
+Cramer's V: 0.0072
+
+WEEK 2 IMPLICATIONS
+-------------------
+Account for class imbalance and evaluate models using precision, recall, F1-score and PR-AUC.
+Investigate feature usefulness and check for target leakage.
+Keep validation and test data separate from model training.

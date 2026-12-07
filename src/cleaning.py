@@ -9,8 +9,10 @@ import os
 
 import pandas as pd
 
-from src.utils import load_data, train_val_test_split
-
+if __package__:
+    from .utils import load_data, train_val_test_split
+else:
+    from utils import load_data, train_val_test_split
 
 def clean_telemetry_pipeline(input_path: str, output_path: str) -> None:
     """Clean telemetry data using training-only imputation statistics."""

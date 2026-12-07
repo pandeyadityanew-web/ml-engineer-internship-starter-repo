@@ -132,6 +132,7 @@ ATTENOMY WEEK 1 - EDA RESULTS
 
 DATASET
 -------
+Analysis scope: Full cleaned dataset (train + validation + test)
 Rows: {len(df)}
 Columns: {len(df.columns)}
 Anomaly count: {(df["is_anomaly"] == 1).sum()}

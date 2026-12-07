@@ -4,6 +4,7 @@ ATTENOMY WEEK 1 - EDA RESULTS
 
 DATASET
 -------
+Analysis scope: Full cleaned dataset (train + validation + test)
 Rows: 25000
 Columns: 14
 Anomaly count: 979
