@@ -41,7 +41,7 @@ ml-engineer-internship/
 │   ├── raw/
 │   │   └── attenomy_telemetry_raw.csv    # 25,000-row real-world telemetry dataset
 │   ├── clean/                            # Target destination for clean Parquet export
-│   └── DATASET_OVERVIEW.md               # 19-column schema data dictionary
+│   └── DATASET_OVERVIEW.md               # 13-column raw dataset schema
 ├── notebooks/
 │   ├── 01_cleaning.ipynb                 # Task 1.2: Guided data cleaning notebook
 │   └── 02_eda.ipynb                      # Task 1.3: Guided statistical EDA notebook
