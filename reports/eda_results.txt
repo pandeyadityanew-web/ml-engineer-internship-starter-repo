@@ -5,7 +5,7 @@ ATTENOMY WEEK 1 - EDA RESULTS
 DATASET
 -------
 Rows: 25000
-Columns: 13
+Columns: 14
 Anomaly count: 979
 Normal count: 24021
 Anomaly prevalence: 3.92%
