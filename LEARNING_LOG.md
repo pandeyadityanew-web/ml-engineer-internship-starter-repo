@@ -109,7 +109,7 @@ The analysis highlighted important considerations for future model development, 
 - `b487613` — Finalize Week 1 EDA report and documentation.
 - `13d767c` — Complete Week 1 data cleaning and EDA.
 - `b9ecae0` — Complete Week 1 data cleaning, EDA and testing.
-- `9a13c77` — Fix raw dataset schema description in README.
+- `9a13c77` — Fix raw dataset schema description in README.\n- `89bdadf` — Complete Week 1 final cleanup and documentation.
 
 ---
 
