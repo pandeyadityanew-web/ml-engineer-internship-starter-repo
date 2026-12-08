@@ -126,3 +126,45 @@ The most important takeaway was that reliable machine learning begins with under
 **Gate 1 Status:** Cleared.
 
 **Next Objective:** Develop leakage-safe machine learning pipelines, establish baseline classifiers and evaluate anomaly detection performance during Week 2.
+
+
+---
+
+## Week 2: Classical ML, Feature Engineering & Anti-Fraud Pipeline
+
+### Entry 1: Leak-Free Pipelines Inside Cross-Validation (`src/pipeline.py`)
+
+**Concepts Explored:**
+- Encapsulating `SimpleImputer`, `StandardScaler`, and `OneHotEncoder(handle_unknown="ignore")` inside `ColumnTransformer` and `sklearn.pipeline.Pipeline`.
+- Running Stratified 5-fold CV via `cross_validate_pipeline()` so preprocessing statistics are computed strictly on each training fold.
+
+**Key Realizations:**
+Fitting imputation or scaling on the full training split before cross-validation leaks validation-fold distribution information into training folds. With `build_model_pipeline()` and `cross_validate_pipeline()`, every fold fits its own `SimpleImputer(strategy="median")` and `StandardScaler()`, and unseen categories in validation/test splits map cleanly to zero-vectors via `handle_unknown="ignore"`.
+
+**Commit Reference:** `eb59f0f`
+
+---
+
+### Entry 2: Class Imbalance, PR-AUC, and Threshold Selection (`notebooks/03_baselines.ipynb`, `notebooks/04_tuning.ipynb`)
+
+**Concepts Explored:**
+- Why 96.09% majority-class accuracy is uninformative under a 3.91% anomaly rate.
+- Optimizing `average_precision` (PR-AUC) during `RandomizedSearchCV` and tuning the decision threshold on `validation` rather than `test`.
+
+**Key Realizations:**
+At the default `0.50` probability cutoff, Tuned LightGBM achieved `0.0000` recall on the validation split because well-calibrated probabilities on a 3.91% base rate rarely exceed `0.50` (`Brier = 0.03257`). Selecting the F1-maximizing threshold (`0.1210`) on `validation` raised validation F1 to `0.3252` (`0.4966` recall, `0.2417` precision) and yielded `0.2543` F1 (`0.4014` recall, `0.7912` ROC-AUC, `0.1872` PR-AUC) on the single held-out `test` evaluation.
+
+**Commit Reference:** `ed45428`, `0f09295`
+
+---
+
+### Entry 3: Domain Feature Engineering & TreeSHAP Explainability (`src/features.py`, `notebooks/05_evaluation_shap.ipynb`)
+
+**Concepts Explored:**
+- Fold-isolated out-of-fold target encoding (`TelemetryFeatureEngineer`) vs. deterministic ratio, `log1p`, cyclical time, and thresholded interaction features.
+- TreeSHAP global beeswarm/bar summaries and local waterfall explanations for TP, FP, and FN cases.
+
+**Key Realizations:**
+The ablation study showed that `BINNED_INTERACTION_FEATURES` (`has_error`, `high_retry_flag`, `error_x_retry`, `is_large_payload`) delivered the largest PR-AUC gain (`+0.0370` over baseline Logistic Regression). TreeSHAP confirmed `has_error` (`0.2413`), `log_payload_size_kb` (`0.1436`), and `retry_count` (`0.1326`) as the top drivers, while error analysis revealed that silent anomalies (`error_code = NO_ERROR`, `retry_count <= 1`) account for the highest-confidence false negatives.
+
+**Commit Reference:** `8621703`, `b1e65ee`
