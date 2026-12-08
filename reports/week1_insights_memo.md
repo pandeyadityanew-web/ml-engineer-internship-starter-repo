@@ -1,15 +1,14 @@
-
 # Week 1 — EDA Insights Memo
 
-**Author:** Aditya
-**Program:** Attenomy ML Engineering Internship
+**Author:** Aditya  
+**Program:** Attenomy ML Engineering Internship  
 **Date:** 8 December 2026
 
 ## 1. Executive Summary
 
-Week 1 focused on data cleaning and exploratory data analysis of 25,000 telemetry records. The cleaned dataset contains 14 columns. The training split contains 17,500 records: 16,815 normal and 685 anomalous, giving an anomaly prevalence of 3.91%.
+Week 1 focused on cleaning and exploratory analysis of 25,000 telemetry records across 13 source features. The cleaned dataset contains 14 columns, including the split label. The training split contains 17,500 records: 16,815 normal and 685 anomalous (3.91% anomaly prevalence).
 
-Data cleaning addressed duplicate records, missing values, inconsistent categories and invalid session durations. EDA and statistical testing were performed on the training split to avoid data leakage.
+Duplicate records, missing values, inconsistent categories and invalid session durations were addressed. EDA and all five hypothesis tests were performed on training data only.
 
 ## 2. Data Quality and Preprocessing
 
@@ -19,53 +18,43 @@ Data cleaning addressed duplicate records, missing values, inconsistent categori
 | client_tier | 809 | Mode imputation |
 | error_code | 22,954 | Standardized to NO_ERROR |
 
-The cleaned dataset contains 25,000 records, divided using stratified splitting:
-
-| Split | Records | Percentage |
-|---|---:|---:|
-| Training | 17,500 | 70% |
-| Validation | 3,750 | 15% |
-| Testing | 3,750 | 15% |
-
-Imputation statistics were calculated using training data only. The cleaned dataset has no remaining missing values and is stored in Snappy-compressed Parquet format.
+The cleaned dataset was stratified into training (17,500; 70%), validation (3,750; 15%) and testing (3,750; 15%). Imputation statistics were calculated from training data only. The resulting Parquet file uses Snappy compression and contains no remaining missing values.
 
 ## 3. EDA Findings and Hypothesis Testing
 
-Key training-set observations:
-
+Training-set observations:
 - Median session duration: **130.60 seconds**
 - Median latency: **70.60 ms**
 - Median payload size: **16.52 KB**
 - Highest observed channel anomaly rate: **web_app (4.03%)**
 - Anomaly prevalence: **3.91%**
 
-Five statistical hypotheses were tested at a significance level of 0.05:
+Five hypotheses were tested at alpha = 0.05:
 
-| Test | Statistical Method | p-value | Result |
+| Hypothesis | Statistical method | p-value | Conclusion |
 |---|---|---:|---|
-| Latency vs anomaly | Mann–Whitney U | 0.267680 | Not significant |
+| Latency vs anomaly | Mann-Whitney U | 0.267680 | Not significant |
 | Channel vs anomaly | Chi-square | 0.822041 | Not significant |
 | Error presence vs anomaly | Chi-square | 4.11 × 10⁻²⁹⁶ | Significant |
-| Retry count vs anomaly | Mann–Whitney U | 5.23 × 10⁻¹⁶ | Significant |
-| Payload size vs anomaly | Mann–Whitney U | 3.07 × 10⁻¹³ | Significant |
+| Retry count vs anomaly | Mann-Whitney U | 5.23 × 10⁻¹⁶ | Significant |
+| Payload size vs anomaly | Mann-Whitney U | 3.07 × 10⁻¹³ | Significant |
 
-For error presence, the minimum expected frequency was 56.64, satisfying the Chi-square test assumption. The observed anomaly rate was 21.91% for records with errors compared with 2.29% for records without errors.
+For H3, the minimum expected frequency was 56.64, satisfying the Chi-square expected-frequency assumption. The observed anomaly rate was 21.91% when an error was present and 2.29% when no error was present.
 
-The results indicate statistically significant associations between anomaly status and error presence, retry count and payload size. Latency and channel did not show statistically significant associations in the tested training data.
+## 4. Interpretation and Week 2 Plan
 
-## 4. Risks and Week 2 Plan
+Error presence, retry count and payload size showed statistically significant associations with anomaly status. Latency and channel did not show statistically significant associations in the training data. Statistical association does not establish causation or guarantee predictive usefulness.
 
-The dataset is imbalanced, so model evaluation should prioritize precision, recall, F1-score and PR-AUC rather than accuracy alone. Preprocessing must remain leakage-safe by fitting transformations only on training data.
-
-Week 2 will focus on:
-
-1. Logistic Regression baseline.
-2. Random Forest and Gradient Boosting models.
-3. Stratified cross-validation and imbalance handling.
-4. Model evaluation, tuning and feature importance.
+The dataset is imbalanced. Week 2 evaluation should therefore consider precision, recall, F1-score and PR-AUC rather than accuracy alone. Planned work:
+1. Establish a Logistic Regression baseline.
+2. Train Random Forest and Gradient Boosting models.
+3. Use stratified cross-validation and assess imbalance handling.
+4. Evaluate, tune and inspect feature importance while preventing data leakage.
 
 ## 5. Final Assessment
 
-Week 1 established the data-cleaning and EDA workflow, produced the cleaned dataset and documented five statistical tests across eight visualizations. The cleaning pipeline and utility functions are covered by the test suite.
+Week 1 delivered the cleaned dataset, a training-only EDA notebook with eight captioned visualizations, five formal hypothesis tests, utility doctests and JSON loading support.
+
+**Verification:** 8 pytest tests passed; 13 doctests passed; Ruff checks passed. The cleaning test includes an assertion verifying that missing/invalid session durations are imputed using the training-split median.
 
 **Status:** Gate 1 Cleared — Week 2: Baseline Model Development and Evaluation.
