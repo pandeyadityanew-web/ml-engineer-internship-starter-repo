@@ -2,7 +2,9 @@ ATTENOMY WEEK 1 - EDA SUMMARY
 =============================
 
 Complete dataset shape: (25000, 14)
-Training dataset shape: (17500, 14)
+Training dataset shape: (17500, 15)
+Normal records: 16815
+Anomaly records: 685
 Anomaly prevalence: 3.91%
 
 FINDINGS
@@ -13,17 +15,27 @@ FINDINGS
 4. Median latency is 70.60 ms.
 5. Median payload size is 16.52 KB.
 6. Channel with the highest observed anomaly rate is web_app (4.03%).
-7. Mann-Whitney U test p-value for latency is 0.267680.
-8. Chi-square test p-value for channel is 0.822041, with Cramer's V of 0.0072.
+7. Latency vs anomaly: Mann-Whitney U p-value = 2.676796e-01 (not significant).
+8. Channel vs anomaly: Chi-square p-value = 8.220406e-01, Cramer's V = 0.0072 (not significant).
+9. Error presence vs anomaly: p-value = 4.114150e-296 (significant).
+10. Retry count vs anomaly: Mann-Whitney U p-value = 5.225075e-16 (significant).
+11. Payload size vs anomaly: Mann-Whitney U p-value = 3.069025e-13 (significant).
 
 STATISTICAL TESTS
 -----------------
-Mann-Whitney U p-value: 0.267680
-Chi-square p-value: 0.822041
-Cramer's V: 0.0072
+H1 Latency p-value: 2.676796e-01
+H2 Channel p-value: 8.220406e-01
+H2 Cramer's V: 0.0072
+H3 Error presence p-value: 4.114150e-296
+H4 Retry count p-value: 5.225075e-16
+H5 Payload size p-value: 3.069025e-13
 
 WEEK 2 IMPLICATIONS
 -------------------
-Account for class imbalance and evaluate models using precision, recall, F1-score and PR-AUC.
-Investigate feature usefulness and check for target leakage.
-Keep validation and test data separate from model training.
+- Account for class imbalance when evaluating classification models.
+- Consider precision, recall, F1-score and PR-AUC alongside accuracy.
+- Investigate useful features such as retry_count and payload_size_kb.
+- Do not assume that statistical association proves causation.
+- Check whether error_code is available at prediction time to avoid target leakage.
+- Keep validation and test data separate from model training and hyperparameter selection.
+- This notebook performs EDA and statistical analysis only; model training belongs to Week 2.

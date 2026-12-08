@@ -29,12 +29,31 @@ def sample_df():
     )
 
 
+
 def test_load_data_valid_csv(tmp_path, sample_df):
+    # Test CSV loading
     csv_file = tmp_path / "valid.csv"
     sample_df.to_csv(csv_file, index=False)
-    loaded = load_data(str(csv_file))
-    assert len(loaded) == 100
-    assert list(loaded.columns) == list(sample_df.columns)
+
+    loaded_csv = load_data(str(csv_file))
+
+    assert len(loaded_csv) == 100
+    assert list(loaded_csv.columns) == list(sample_df.columns)
+
+    # Test JSON loading
+    json_file = tmp_path / "valid.json"
+    sample_df.to_json(json_file, orient="records")
+
+    loaded_json = load_data(str(json_file))
+
+    assert len(loaded_json) == 100
+    assert list(loaded_json.columns) == list(sample_df.columns)
+    pd.testing.assert_frame_equal(
+        loaded_json,
+        sample_df,
+        check_dtype=False,
+    )
+
 
 
 def test_load_data_missing_file():

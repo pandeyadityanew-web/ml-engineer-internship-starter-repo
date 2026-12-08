@@ -1,7 +1,9 @@
+
 """
-Attenomy ML Engineering : Core Data Utilities
+Attenomy ML Engineering: Core Data Utilities.
+
 Provides defensive ingestion, dataset health summaries, outlier detection,
-and strict leak-free train/val/test splitting.
+and strict leak-free train/validation/test splitting.
 """
 
 import os
@@ -13,17 +15,14 @@ import pandas as pd
 
 def load_data(path: str) -> pd.DataFrame:
     """
-    Ingests CSV or Parquet tabular datasets defensively.
+    Load a CSV, JSON, or Parquet dataset.
 
-    Args:
-        path: Path to CSV or Parquet file.
-
-    Returns:
-        pd.DataFrame containing ingested dataset.
+    Supported extensions: .csv, .json, .parquet, .pq.
 
     Raises:
         FileNotFoundError: If the specified file does not exist.
-        ValueError: If file extension is unsupported or file is empty.
+        ValueError: If the file is empty, unsupported, or contains no rows.
+
     """
     if not os.path.exists(path):
         raise FileNotFoundError(f"Dataset path not found: {path}")
@@ -32,12 +31,18 @@ def load_data(path: str) -> pd.DataFrame:
         raise ValueError(f"Dataset file is empty (0 bytes): {path}")
 
     ext = os.path.splitext(path)[1].lower()
+
     if ext == ".csv":
         df = pd.read_csv(path)
+    elif ext == ".json":
+        df = pd.read_json(path)
     elif ext in [".parquet", ".pq"]:
         df = pd.read_parquet(path)
     else:
-        raise ValueError(f"Unsupported file format '{ext}'. Expected .csv or .parquet")
+        raise ValueError(
+            f"Unsupported file format '{ext}'. "
+            "Expected .csv, .json, or .parquet."
+        )
 
     if df.empty:
         raise ValueError(f"Dataset in {path} contains no rows.")
@@ -47,14 +52,22 @@ def load_data(path: str) -> pd.DataFrame:
 
 def summarize_dataframe_health(df: pd.DataFrame) -> dict[str, Any]:
     """
-    Computes diagnostic health metrics for a given DataFrame.
+    Compute diagnostic health metrics for a DataFrame.
 
-    Args:
-        df: Input pandas DataFrame.
+    Returns row count, column count, memory usage, null counts,
+    duplicate count, and column data types.
 
-    Returns:
-        Dictionary containing shape, memory footprint, null counts,
-        duplicate counts, and column data types.
+    Examples:
+        >>> sample = pd.DataFrame({"value": [1, 2, 2], "group": ["a", "b", "b"]})
+        >>> summary = summarize_dataframe_health(sample)
+        >>> summary["row_count"]
+        3
+        >>> summary["column_count"]
+        2
+        >>> summary["duplicate_rows"]
+        1
+        >>> summary["total_nulls"]
+        0
     """
     if not isinstance(df, pd.DataFrame):
         raise TypeError("Input must be a pandas DataFrame.")
@@ -79,17 +92,18 @@ def summarize_dataframe_health(df: pd.DataFrame) -> dict[str, Any]:
     }
 
 
-def detect_outliers_iqr(df: pd.DataFrame, column: str, multiplier: float = 1.5) -> pd.Series:
+def detect_outliers_iqr(
+    df: pd.DataFrame,
+    column: str,
+    multiplier: float = 1.5,
+) -> pd.Series:
     """
-    Identifies outliers using the Interquartile Range (IQR) method.
+    Identify outliers using the Interquartile Range (IQR) method.
 
-    Args:
-        df: Input DataFrame.
-        column: Numerical column name to audit.
-        multiplier: IQR multiplier (default 1.5).
-
-    Returns:
-        Boolean pd.Series indicating whether each row is an outlier.
+    Examples:
+        >>> sample = pd.DataFrame({"value": [1, 2, 3, 4, 100]})
+        >>> detect_outliers_iqr(sample, "value").tolist()
+        [False, False, False, False, True]
     """
     if column not in df.columns:
         raise KeyError(f"Column '{column}' does not exist in DataFrame.")
@@ -113,23 +127,24 @@ def train_val_test_split(
     seed: int = 42,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
-    Partitions DataFrame into clean, leak-free train, validation, and test subsets.
+    Partition a DataFrame into leak-free train, validation, and test sets.
 
     Guarantees:
-        1. Non-overlapping disjoint indices across all three splits.
-        2. Proportional preservation of class labels when stratify_col is specified.
-        3. Deterministic repeatability through fixed pseudo-random seed.
+        1. Non-overlapping indices across all three splits.
+        2. Proportional class preservation when stratify_col is specified.
+        3. Deterministic results through a fixed random seed.
 
-    Args:
-        df: Input DataFrame.
-        train_ratio: Proportion allocated to training split.
-        val_ratio: Proportion allocated to validation split.
-        test_ratio: Proportion allocated to test split.
-        stratify_col: Column name to use for stratified sampling (optional).
-        seed: Random seed for deterministic reproducibility.
-
-    Returns:
-        Tuple of (train_df, val_df, test_df).
+    Examples:
+        >>> sample = pd.DataFrame({"value": range(10)})
+        >>> train, validation, test = train_val_test_split(
+        ...     sample, 0.6, 0.2, 0.2
+        ... )
+        >>> (len(train), len(validation), len(test))
+        (6, 2, 2)
+        >>> set(train.index).isdisjoint(validation.index)
+        True
+        >>> set(train.index).isdisjoint(test.index)
+        True
     """
     total = train_ratio + val_ratio + test_ratio
     if not (0.999 <= total <= 1.001):
@@ -146,7 +161,6 @@ def train_val_test_split(
         val_indices = []
         test_indices = []
 
-        # Group by label to preserve class distribution
         for _, group in df.groupby(stratify_col):
             group_idx = group.index.to_numpy().copy()
             rng.shuffle(group_idx)
@@ -173,13 +187,18 @@ def train_val_test_split(
         val_df = df.iloc[indices[n_train : n_train + n_val]].copy()
         test_df = df.iloc[indices[n_train + n_val :]].copy()
 
-    # Verify index disjointness to ensure zero leakage
     train_set = set(train_df.index)
     val_set = set(val_df.index)
     test_set = set(test_df.index)
 
-    assert train_set.isdisjoint(val_set), "Data leakage detected: train and val share indices!"
-    assert train_set.isdisjoint(test_set), "Data leakage detected: train and test share indices!"
-    assert val_set.isdisjoint(test_set), "Data leakage detected: val and test share indices!"
+    assert train_set.isdisjoint(val_set), (
+        "Data leakage detected: train and val share indices!"
+    )
+    assert train_set.isdisjoint(test_set), (
+        "Data leakage detected: train and test share indices!"
+    )
+    assert val_set.isdisjoint(test_set), (
+        "Data leakage detected: val and test share indices!"
+    )
 
     return train_df, val_df, test_df

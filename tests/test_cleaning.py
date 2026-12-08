@@ -55,6 +55,51 @@ def test_clean_telemetry_pipeline(tmp_path):
 
     cleaned_df = pd.read_parquet(output_file)
 
+    # Verify that invalid durations use the training-only median.
+    raw_unique = raw_df.drop_duplicates(
+        subset=["transaction_id"],
+        keep="first",
+    ).copy()
+
+    raw_unique["session_duration_sec"] = pd.to_numeric(
+        raw_unique["session_duration_sec"],
+        errors="coerce",
+    )
+
+    raw_unique.loc[
+        raw_unique["session_duration_sec"] < 0,
+        "session_duration_sec",
+    ] = pd.NA
+
+    train_ids = set(
+        cleaned_df.loc[
+            cleaned_df["split"] == "train",
+            "transaction_id",
+        ]
+    )
+
+    expected_train_median = raw_unique.loc[
+        raw_unique["transaction_id"].isin(train_ids),
+        "session_duration_sec",
+    ].median()
+
+    invalid_ids = set(
+        raw_unique.loc[
+            raw_unique["session_duration_sec"].isna(),
+            "transaction_id",
+        ]
+    )
+
+    imputed_rows = cleaned_df[
+        cleaned_df["transaction_id"].isin(invalid_ids)
+    ]
+
+    assert not imputed_rows.empty
+    assert imputed_rows["session_duration_sec"].eq(
+        expected_train_median
+    ).all()
+
+
     # Verify duplicate removal.
     assert len(cleaned_df) == 40
     assert cleaned_df["transaction_id"].is_unique
