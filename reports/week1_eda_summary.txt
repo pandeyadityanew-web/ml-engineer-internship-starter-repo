@@ -2,7 +2,7 @@ ATTENOMY WEEK 1 - EDA SUMMARY
 =============================
 
 Complete dataset shape: (25000, 14)
-Training dataset shape: (17500, 15)
+Training dataset shape: (17500, 14)
 Normal records: 16815
 Anomaly records: 685
 Anomaly prevalence: 3.91%
