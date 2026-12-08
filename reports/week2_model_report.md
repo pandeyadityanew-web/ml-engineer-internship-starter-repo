@@ -73,6 +73,8 @@ Majority-class prediction achieves 96.09% accuracy by predicting zero anomalies,
 
 All four classical models beat the dummy baselines on ROC-AUC and PR-AUC. Logistic Regression (L2) was the strongest classical baseline on ranking metrics (PR-AUC `0.2246`, ROC-AUC `0.7925`).
 
+**CV Standard-Deviation (< 0.5%) Gate 2 Check:** Only `Accuracy` (`0.00%–0.29%`) satisfies a `< 0.5%` (`< 0.005`) fold-to-fold standard deviation. `Precision` (`2.03%–26.00%`), `Recall` (`0.33%–2.73%`), `F1` (`0.64%–4.21%`), `ROC-AUC` (`0.95%–2.71%`), and `PR-AUC` (`0.85%–2.50%`) exceed `0.5` percentage points across 5 folds—expected under class imbalance because each validation fold contains only ~`137` positive examples. This is flagged for mentor clarification on whether the `< 0.5%` criterion applies to accuracy only or to all ranking metrics.
+
 ---
 
 ## 8. Feature Engineering Rationale
@@ -114,7 +116,10 @@ Binned & behavioral interactions (`has_error`, `high_retry_flag`, `error_x_retry
 | Tuned XGBoost | 0.7953 ± 0.0198 | 0.2380 ± 0.0307 | `n_estimators=100`, `lr=0.1`, `max_depth=3`, `subsample=0.7`, `reg_lambda=5.0` |
 | **Tuned LightGBM** | 0.7921 ± 0.0184 | **0.2475 ± 0.0164** | `n_estimators=100`, `lr=0.02`, `num_leaves=31`, `colsample_bytree=0.7`, `reg_lambda=5.0` |
 
-**Selection:** Tuned LightGBM was selected as the final tree-based boosting model (`0.2475` CV PR-AUC, lowest variance `±0.0164`) and serialized as a complete pipeline to `models/best_model.joblib`. (Note: linear Logistic Regression with `+ Binned & Interactions Only` also achieved `0.2616 ± 0.0297` CV PR-AUC, indicating that the underlying risk signal is strongly captured by thresholded error/retry interactions.)
+**Selection:**
+1. **Best overall model by 5-fold CV PR-AUC:** Logistic Regression with `+ Binned & Interactions Only` (`0.2616 ± 0.0297`, ROC-AUC `0.8011 ± 0.0229`).
+2. **Best gradient-boosting model:** Tuned LightGBM (`0.2475 ± 0.0164`, ROC-AUC `0.7921 ± 0.0184`), ahead of Tuned XGBoost (`0.2380 ± 0.0307`).
+3. **Final model selected for TreeSHAP & artifact delivery (`models/best_model.joblib`):** Tuned LightGBM — selected as the strongest tree-based ensemble with the lowest CV variance (`±0.0164`), native TreeSHAP compatibility, and well-calibrated validation probabilities (`Brier = 0.03257`), while explicitly noting that linear Logistic Regression with binned interactions achieved higher CV PR-AUC (`0.2616`).
 
 ---
 
@@ -127,6 +132,7 @@ Evaluated on the `validation` split (`3,750` rows):
 - Because the uncalibrated LightGBM probabilities are already well-calibrated (`Brier = 0.03257`), post-hoc calibration is not strictly required and the native tree pipeline was preserved for direct TreeSHAP explainability.
 - **Threshold Selection:** At the default `0.50` threshold, validation recall is `0.0000` because predicted probabilities reflect the 3.91% base rate (`max < 0.50`). Maximizing validation F1 selects **`threshold = 0.1210`**, achieving **0.3252 F1** (**0.2417 precision**, **0.4966 recall**, **0.8327 ROC-AUC**).
 - **Final Held-Out Test Evaluation (`threshold = 0.1210`):** Accuracy `0.9077`, Precision `0.1861`, Recall `0.4014`, F1 `0.2543`, ROC-AUC `0.7912`, PR-AUC `0.1872` (`TN=3345, FP=258, FN=88, TP=59`).
+- **Validation-to-Test Generalization Note:** Both `validation` and `test` have identical anomaly prevalence (`3.92%`, `147` positives each) and similar predicted probability distributions (`median = 0.0160`; `p95 = 0.1476` val vs. `0.1443` test). However, `validation` had a higher anomaly rate among error-flagged rows (`24.84%` vs. `20.76%` in `test`) and `retry_count >= 3` rows (`21.33%` vs. `14.94%` in `test`), and fewer `NO_ERROR` anomalies (`2.03%` vs. `2.51%` in `test`), explaining why validation PR-AUC (`0.2556`) exceeded test PR-AUC (`0.1872`).
 
 ---
 
@@ -186,6 +192,7 @@ Evaluated on `test` at `threshold = 0.1210`:
 
 ## 16. Operational Recommendations & 17. Known Failure Modes
 
+- **Inference usage:** Load `models/best_model.joblib` from the repository root (with `PYTHONPATH=.` so `src.features.TelemetryFeatureEngineer` resolves) and pass a DataFrame containing the 10 raw input columns (`session_duration_sec`, `payload_size_kb`, `latency_ms`, `retry_count`, `interaction_type`, `channel`, `error_code`, `client_tier`, `region`, `timestamp`); extra identifier columns are safely dropped.
 - Deploy with `threshold = 0.1210` (or tune per operational alert budget) rather than `0.50`.
 - Monitor `error_code` distribution drift and alert volume (`~7%` FPR at `0.1210`).
 - **Known failure modes:** Silent anomalies (`NO_ERROR`, `retry_count <= 1`) are frequently missed (`59.86%` FNR overall), and benign transient errors with large payloads trigger false alarms.
