@@ -48,6 +48,13 @@ BINNED_INTERACTION_FEATURES = [
 TARGET_ENCODED_COLS = ["error_code", "interaction_type", "channel"]
 TARGET_ENCODED_FEATURES = [f"{col}_te" for col in TARGET_ENCODED_COLS]
 
+GROUP_AGG_FEATURES = [
+    "acct_txn_count",
+    "acct_payload_mean",
+    "payload_vs_acct_mean_ratio",
+    "acct_latency_mean",
+]
+
 
 class TelemetryFeatureEngineer(BaseEstimator, TransformerMixin):
     """
@@ -70,6 +77,7 @@ class TelemetryFeatureEngineer(BaseEstimator, TransformerMixin):
         enable_cyclical_time: bool = True,
         enable_binned_interactions: bool = True,
         enable_target_encoding: bool = True,
+        enable_group_aggregations: bool = True,
         smoothing: float = 20.0,
         n_oof_splits: int = 5,
         seed: int = 42,
@@ -79,6 +87,7 @@ class TelemetryFeatureEngineer(BaseEstimator, TransformerMixin):
         self.enable_cyclical_time = enable_cyclical_time
         self.enable_binned_interactions = enable_binned_interactions
         self.enable_target_encoding = enable_target_encoding
+        self.enable_group_aggregations = enable_group_aggregations
         self.smoothing = smoothing
         self.n_oof_splits = n_oof_splits
         self.seed = seed
@@ -96,6 +105,8 @@ class TelemetryFeatureEngineer(BaseEstimator, TransformerMixin):
             cols.extend(BINNED_INTERACTION_FEATURES)
         if self.enable_target_encoding:
             cols.extend(TARGET_ENCODED_FEATURES)
+        if getattr(self, "enable_group_aggregations", False):
+            cols.extend(GROUP_AGG_FEATURES)
         return cols
 
     def get_categorical_feature_names(self) -> list[str]:
@@ -117,7 +128,69 @@ class TelemetryFeatureEngineer(BaseEstimator, TransformerMixin):
         return smoothed.to_dict()
 
     def fit(self, x: pd.DataFrame, y: pd.Series | None = None) -> TelemetryFeatureEngineer:
-        """Fit target-encoding mappings exclusively on the provided training fold."""
+        """
+        Fit target-encoding and group-aggregation mappings on the training fold.
+
+        Group aggregation semantics:
+            - Missing or blank account_id values are excluded from grouping so
+              they never form a learned 'UNKNOWN' group and are treated as unseen.
+            - acct_txn_count represents training-fold account frequency, not
+              real-time transaction history.
+        """
+        if getattr(self, "enable_group_aggregations", False):
+            payload = pd.to_numeric(x["payload_size_kb"], errors="coerce")
+            latency = pd.to_numeric(x["latency_ms"], errors="coerce")
+            self.global_payload_mean_ = (
+                float(payload.mean()) if payload.notna().any() else 0.0
+            )
+            self.global_latency_mean_ = (
+                float(latency.mean()) if latency.notna().any() else 0.0
+            )
+            if "account_id" in x.columns:
+                raw_acct = x["account_id"].astype("string").str.strip()
+                valid_mask = raw_acct.notna() & (raw_acct != "")
+                grp_df = pd.DataFrame(
+                    {
+                        "acct": raw_acct[valid_mask].astype(str),
+                        "payload": payload[valid_mask],
+                        "latency": latency[valid_mask],
+                    }
+                )
+                agg = grp_df.groupby("acct").agg(
+                    count=("acct", "size"),
+                    payload_sum=("payload", "sum"),
+                    payload_count=("payload", "count"),
+                    payload_mean=("payload", "mean"),
+                    latency_sum=("latency", "sum"),
+                    latency_count=("latency", "count"),
+                    latency_mean=("latency", "mean"),
+                )
+                self.acct_count_map_ = agg["count"].astype(float).to_dict()
+                self.acct_payload_sum_map_ = agg["payload_sum"].astype(float).to_dict()
+                self.acct_payload_cnt_map_ = agg["payload_count"].astype(float).to_dict()
+                self.acct_payload_map_ = (
+                    agg["payload_mean"]
+                    .fillna(self.global_payload_mean_)
+                    .astype(float)
+                    .to_dict()
+                )
+                self.acct_latency_sum_map_ = agg["latency_sum"].astype(float).to_dict()
+                self.acct_latency_cnt_map_ = agg["latency_count"].astype(float).to_dict()
+                self.acct_latency_map_ = (
+                    agg["latency_mean"]
+                    .fillna(self.global_latency_mean_)
+                    .astype(float)
+                    .to_dict()
+                )
+            else:
+                self.acct_count_map_ = {}
+                self.acct_payload_sum_map_ = {}
+                self.acct_payload_cnt_map_ = {}
+                self.acct_payload_map_ = {}
+                self.acct_latency_sum_map_ = {}
+                self.acct_latency_cnt_map_ = {}
+                self.acct_latency_map_ = {}
+
         if self.enable_target_encoding:
             if y is None:
                 raise ValueError(
@@ -169,20 +242,93 @@ class TelemetryFeatureEngineer(BaseEstimator, TransformerMixin):
             out["error_x_retry"] = has_err * retries.clip(lower=0.0)
             out["is_large_payload"] = (payload.fillna(0.0) > 35.0).astype(int)
 
+        if getattr(self, "enable_group_aggregations", False):
+            if not hasattr(self, "acct_payload_map_"):
+                raise RuntimeError(
+                    "TelemetryFeatureEngineer must be fitted before transform."
+                )
+            if "account_id" in out.columns:
+                raw_acct = out["account_id"].astype("string").str.strip()
+                valid_mask = raw_acct.notna() & (raw_acct != "")
+                acct_clean = raw_acct.where(valid_mask, other="__MISSING__").astype(str)
+                out["acct_txn_count"] = acct_clean.map(self.acct_count_map_).fillna(0.0)
+                out["acct_payload_mean"] = acct_clean.map(self.acct_payload_map_).fillna(
+                    self.global_payload_mean_
+                )
+                out["acct_latency_mean"] = acct_clean.map(self.acct_latency_map_).fillna(
+                    self.global_latency_mean_
+                )
+            else:
+                out["acct_txn_count"] = 0.0
+                out["acct_payload_mean"] = self.global_payload_mean_
+                out["acct_latency_mean"] = self.global_latency_mean_
+
+            safe_acct_payload = out["acct_payload_mean"].clip(lower=1e-3)
+            out["payload_vs_acct_mean_ratio"] = (
+                payload.fillna(self.global_payload_mean_) / safe_acct_payload
+            )
+
+        return out
+
+    def _add_loo_group_features(self, x: pd.DataFrame, out: pd.DataFrame) -> pd.DataFrame:
+        """Compute leave-one-out account group aggregations during fit_transform."""
+        payload = pd.to_numeric(x["payload_size_kb"], errors="coerce")
+        latency = pd.to_numeric(x["latency_ms"], errors="coerce")
+
+        if "account_id" in x.columns:
+            raw_acct = x["account_id"].astype("string").str.strip()
+            valid_mask = raw_acct.notna() & (raw_acct != "")
+            acct_clean = raw_acct.where(valid_mask, other="__MISSING__").astype(str)
+
+            tot_cnt = acct_clean.map(self.acct_count_map_).fillna(0.0)
+            out["acct_txn_count"] = np.where(valid_mask, np.maximum(tot_cnt - 1.0, 0.0), 0.0)
+
+            p_sum = acct_clean.map(self.acct_payload_sum_map_).fillna(0.0)
+            p_cnt = acct_clean.map(self.acct_payload_cnt_map_).fillna(0.0)
+            p_not_na = payload.notna()
+            loo_p_sum = np.where(p_not_na, p_sum - payload.fillna(0.0), p_sum)
+            loo_p_cnt = np.where(p_not_na, p_cnt - 1.0, p_cnt)
+            out["acct_payload_mean"] = np.where(
+                valid_mask & (loo_p_cnt > 0),
+                loo_p_sum / np.maximum(loo_p_cnt, 1.0),
+                self.global_payload_mean_,
+            )
+
+            l_sum = acct_clean.map(self.acct_latency_sum_map_).fillna(0.0)
+            l_cnt = acct_clean.map(self.acct_latency_cnt_map_).fillna(0.0)
+            l_not_na = latency.notna()
+            loo_l_sum = np.where(l_not_na, l_sum - latency.fillna(0.0), l_sum)
+            loo_l_cnt = np.where(l_not_na, l_cnt - 1.0, l_cnt)
+            out["acct_latency_mean"] = np.where(
+                valid_mask & (loo_l_cnt > 0),
+                loo_l_sum / np.maximum(loo_l_cnt, 1.0),
+                self.global_latency_mean_,
+            )
+        else:
+            out["acct_txn_count"] = 0.0
+            out["acct_payload_mean"] = self.global_payload_mean_
+            out["acct_latency_mean"] = self.global_latency_mean_
+
+        safe_acct_payload = pd.Series(out["acct_payload_mean"], index=out.index).clip(lower=1e-3)
+        out["payload_vs_acct_mean_ratio"] = (
+            payload.fillna(self.global_payload_mean_) / safe_acct_payload
+        )
         return out
 
     def fit_transform(
         self, x: pd.DataFrame, y: pd.Series | None = None, **fit_params
     ) -> pd.DataFrame:
         """
-        Fit on training fold and return out-of-fold target-encoded features.
+        Fit on training fold and return leakage-safe training features.
 
-        Using internal out-of-fold encoding during fit_transform prevents the
-        downstream estimator from overfitting to target statistics on the
-        training fold itself.
+        Uses internal out-of-fold target encoding and leave-one-out account
+        group aggregations so no training row contributes its own target or
+        feature values to its own engineered representations.
         """
         self.fit(x, y)
         out = self._add_deterministic_features(x)
+        if getattr(self, "enable_group_aggregations", False):
+            out = self._add_loo_group_features(x, out)
 
         if self.enable_target_encoding:
             y_series = pd.Series(y).reset_index(drop=True)
