@@ -149,10 +149,19 @@ Fitting imputation or scaling on the full training split before cross-validation
 
 **Concepts Explored:**
 - Why 96.09% majority-class accuracy is uninformative under a 3.91% anomaly rate.
-- Optimizing `average_precision` (PR-AUC) during `RandomizedSearchCV` and tuning the decision threshold on `validation` rather than `test`.
+- Optimizing `average_precision` (PR-AUC) during `RandomizedSearchCV`.
+- Comparing Logistic Regression, KNN, Decision Tree and Random Forest baselines against tuned gradient boosting models.
+- Selecting the decision threshold using the validation split rather than the test set.
 
 **Key Realizations:**
-At the default `0.50` probability cutoff, Tuned LightGBM achieved `0.0000` recall on the validation split because well-calibrated probabilities on a 3.91% base rate rarely exceed `0.50` (`Brier = 0.03257`). Selecting the F1-maximizing threshold (`0.1210`) on `validation` raised validation F1 to `0.3252` (`0.4966` recall, `0.2417` precision) and yielded `0.2543` F1 (`0.4014` recall, `0.7912` ROC-AUC, `0.1872` PR-AUC) on the single held-out `test` evaluation.
+
+Accuracy alone does not provide a useful picture of anomaly detection performance because the dataset is highly imbalanced. PR-AUC provides a more informative measure of how well the model identifies the minority anomaly class.
+
+At the default `0.50` probability threshold, the model had difficulty identifying anomalies. Selecting the F1-maximizing threshold (`0.1197`) on the validation split improved the balance between precision and recall.
+
+The final validation F1 was `0.3484`, with `0.5238` recall and `0.2610` precision. On the held-out test split, the model achieved `0.7977` ROC-AUC, `0.1940` PR-AUC and `0.2839` F1, with `0.4490` recall and `0.2075` precision.
+
+This helped demonstrate why threshold selection should depend on the operational balance between false positives and false negatives, rather than relying automatically on the default cutoff.
 
 **Commit Reference:** `ed45428`, `0f09295`
 
@@ -161,10 +170,34 @@ At the default `0.50` probability cutoff, Tuned LightGBM achieved `0.0000` recal
 ### Entry 3: Domain Feature Engineering & TreeSHAP Explainability (`src/features.py`, `notebooks/05_evaluation_shap.ipynb`)
 
 **Concepts Explored:**
-- Fold-isolated out-of-fold target encoding (`TelemetryFeatureEngineer`) vs. deterministic ratio, `log1p`, cyclical time, and thresholded interaction features.
-- TreeSHAP global beeswarm/bar summaries and local waterfall explanations for TP, FP, and FN cases.
+- Ratio, `log1p`, cyclical time and binned interaction features.
+- Out-of-fold target encoding to reduce target leakage.
+- Account-level group aggregation features.
+- Feature ablation to measure the contribution of engineered features.
+- TreeSHAP global beeswarm/bar summaries and local waterfall explanations for TP, FP and FN cases.
 
 **Key Realizations:**
-The ablation study showed that `BINNED_INTERACTION_FEATURES` (`has_error`, `high_retry_flag`, `error_x_retry`, `is_large_payload`) delivered the largest PR-AUC gain (`+0.0370` over baseline Logistic Regression). TreeSHAP confirmed `has_error` (`0.2413`), `log_payload_size_kb` (`0.1436`), and `retry_count` (`0.1326`) as the top drivers, while error analysis revealed that silent anomalies (`error_code = NO_ERROR`, `retry_count <= 1`) account for the highest-confidence false negatives.
+
+The feature ablation study showed that `BINNED_INTERACTION_FEATURES` (`has_error`, `high_retry_flag`, `error_x_retry`, `is_large_payload`) delivered the largest PR-AUC improvement (`+0.0370`) over the baseline Logistic Regression model.
+
+Account-level aggregation features were also added to capture differences between individual transactions and account-level behaviour. These included transaction counts, average payload and latency, and payload-to-account-average ratios. The group aggregation variant improved validation and test performance compared with the earlier variant without these features.
+
+TreeSHAP helped interpret the final model. The top features by mean absolute SHAP value were `has_error` (`0.2398`), `log_payload_size_kb` (`0.1358`) and `retry_count` (`0.1175`).
+
+Error analysis also highlighted silent anomalies, where `error_code = NO_ERROR` and `retry_count <= 1`, as an important source of false negatives. This showed that relying only on explicit error indicators may not be sufficient for detecting every anomalous transaction.
+
+#### Paired Cross-Validation Comparison
+
+- Compared `Logistic Regression + Binned & Interactions` against the final `Tuned LightGBM (+ Group Aggregation)` using the same 5 `StratifiedKFold` splits and random seed `42`.
+- **PR-AUC (`LightGBM - Logistic Regression`):** mean paired difference `-0.0204`, approximate 95% dependence-corrected CI `[-0.0634, +0.0226]`, approximate $p$-value `0.2589`.
+- **ROC-AUC (`LightGBM - Logistic Regression`):** mean paired difference `-0.0023`, approximate 95% dependence-corrected CI `[-0.0129, +0.0083]`, approximate $p$-value `0.5778`.
+- **Conclusion:** No statistically significant improvement of the final LightGBM model over the best Logistic Regression baseline was established.
+- **Evidence:** `reports/cv_paired_comparison.csv` and `reports/cv_comparison_methodology.md`.
+
+#### CV Reproducibility Verification
+
+- Reran all 15 original Week 2 CV experiments on the same `17,500` training rows using `StratifiedKFold(n_splits=5, shuffle=True, random_state=42)` in `39.77` seconds, without loading validation or test splits.
+- All 15 experiments reproduced identically (`0.0000` max absolute difference in PR-AUC and ROC-AUC means; all 30 comparisons passed `<= 0.005`).
+- **Evidence:** `reports/cv_reproducibility_check.csv`.
 
 **Commit Reference:** `8621703`, `b1e65ee`

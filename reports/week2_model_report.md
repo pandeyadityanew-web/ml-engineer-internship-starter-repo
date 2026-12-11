@@ -74,7 +74,11 @@ Majority-class prediction achieves 96.09% accuracy by predicting zero anomalies,
 
 All four classical models beat the dummy baselines on ROC-AUC and PR-AUC. Logistic Regression (L2) was the strongest classical baseline on ranking metrics (PR-AUC `0.2246`, ROC-AUC `0.7925`).
 
-**CV Standard-Deviation (< 0.5%) Gate 2 Check:** Only `Accuracy` (`0.00%–0.29%`) satisfies a `< 0.5%` (`< 0.005`) fold-to-fold standard deviation. `Precision` (`2.03%–26.00%`), `Recall` (`0.33%–2.73%`), `F1` (`0.64%–4.21%`), `ROC-AUC` (`0.95%–2.71%`), and `PR-AUC` (`0.85%–2.50%`) exceed `0.5` percentage points across 5 folds—expected under class imbalance because each validation fold contains only ~`137` positive examples. This is flagged for mentor clarification on whether the `< 0.5%` criterion applies to rerun reproducibility (`0.0000%` diff) / accuracy only or to all ranking metrics.
+**Fold-to-Fold Variance Note:** Cross-validation metrics are reported as mean ± SD across the 5 stratified folds. Fold-to-fold standard deviations of roughly 2–4% are expected for PR-AUC given the approximately 3.9% anomaly prevalence (~137 positive examples per validation fold), whereas the ±0.5% Gate 2 criterion applies to rerun reproducibility with pinned random seeds (verified below).
+
+### Reproducibility Verification
+
+Per mentor clarification, the `±0.5%` (`<= 0.005`) criterion measures rerun reproducibility with pinned seeds rather than fold-to-fold standard deviation. All 15 original CV experiments (2 dummy baselines, 4 classical models, 6 Logistic Regression feature ablations, Tuned XGBoost, and Tuned LightGBM with/without group aggregation) were rerun on the same `17,500` training rows using `StratifiedKFold(n_splits=5, shuffle=True, random_state=42)` in `39.77` seconds without using validation or test splits ([`cv_reproducibility_check.csv`](cv_reproducibility_check.csv)). All 15 experiments reproduced exactly (`0.0000` maximum absolute difference across all 30 PR-AUC and ROC-AUC mean comparisons; 30/30 **PASS** within `<= 0.005`).
 
 ---
 
@@ -95,15 +99,15 @@ Implemented in `src/features.py` (`TelemetryFeatureEngineer`):
 
 ### A. Feature Group Ablation (`LogisticRegression`, 5-Fold Stratified CV, No Group Aggregation)
 
-| Configuration | ROC-AUC | PR-AUC | PR-AUC Diff |
-|---|---:|---:|---:|
-| Baseline (No Engineered Features) | 0.7925 ± 0.0140 | 0.2246 ± 0.0250 | +0.0000 |
-| + Ratios Only | 0.7942 ± 0.0140 | 0.2218 ± 0.0249 | -0.0028 |
-| + Log1p Transforms Only | 0.7907 ± 0.0146 | 0.2292 ± 0.0225 | +0.0046 |
-| + Cyclical Time Only | 0.7906 ± 0.0141 | 0.2220 ± 0.0236 | -0.0026 |
-| + Binned & Interactions Only | **0.8011 ± 0.0229** | **0.2616 ± 0.0297** | **+0.0370** |
-| + OOF Target Encoding Only | 0.7925 ± 0.0148 | 0.2238 ± 0.0242 | -0.0007 |
-| + All Engineered Features (41 cols) | 0.7983 ± 0.0225 | 0.2565 ± 0.0288 | +0.0320 |
+| Configuration | ROC-AUC | ROC-AUC Diff | PR-AUC | PR-AUC Diff |
+|---|---:|---:|---:|---:|
+| Baseline (No Engineered Features) | 0.7925 ± 0.0140 | +0.0000 | 0.2246 ± 0.0250 | +0.0000 |
+| + Ratios Only | 0.7942 ± 0.0140 | +0.0017 | 0.2218 ± 0.0249 | -0.0028 |
+| + Log1p Transforms Only | 0.7907 ± 0.0146 | -0.0018 | 0.2292 ± 0.0225 | +0.0046 |
+| + Cyclical Time Only | 0.7906 ± 0.0141 | -0.0019 | 0.2220 ± 0.0236 | -0.0026 |
+| + Binned & Interactions Only | **0.8011 ± 0.0229** | **+0.0086** | **0.2616 ± 0.0297** | **+0.0370** |
+| + OOF Target Encoding Only | 0.7925 ± 0.0148 | +0.0000 | 0.2238 ± 0.0242 | -0.0007 |
+| + All Engineered Features (41 cols) | 0.7983 ± 0.0225 | +0.0058 | 0.2565 ± 0.0288 | +0.0320 |
 
 ### B. Group Aggregation Ablation (`Tuned LightGBM`, Identical Splits, CV Folds & Seed)
 
@@ -128,7 +132,20 @@ Implemented in `src/features.py` (`TelemetryFeatureEngineer`):
 **Selection:**
 1. **Best overall model by 5-fold CV PR-AUC:** Logistic Regression with `+ Binned & Interactions Only` (`0.2616 ± 0.0297`, ROC-AUC `0.8011 ± 0.0229`).
 2. **Best gradient-boosting model on 5-fold CV PR-AUC:** Tuned LightGBM without group aggregation (`0.2475 ± 0.0164`, vs. Tuned XGBoost `0.2380 ± 0.0307`).
-3. **Final model selected on validation PR-AUC for TreeSHAP & artifact delivery (`models/best_model.joblib`):** **Tuned LightGBM (+ Group Aggregation)** — selected on `validation` PR-AUC (`0.2643` vs. `0.2556`) before viewing test metrics, fitted exclusively on `train` (`17,500` rows), and verified for single-row and batch inference.
+3. **Final model selected on validation PR-AUC for TreeSHAP & artifact delivery (`models/best_model.joblib`):** **Tuned LightGBM (+ Group Aggregation)** — selected on `validation` PR-AUC (`0.2643` vs. `0.2556`) before viewing test metrics, fitted exclusively on `train` (`17,500` rows), and verified for single-row and batch inference. This validation-based selection between LightGBM variants does not establish superiority over the best Logistic Regression baseline.
+
+### Paired Cross-Validation Comparison
+
+To compare the best classical baseline (`Logistic Regression + Binned & Interactions Only`) against the final delivered model (`Tuned LightGBM + Group Aggregation`) on identical 5-fold `StratifiedKFold(n_splits=5, shuffle=True, random_state=42)` splits (`train` split only, `17,500` rows), paired fold-level scores were recorded in [`cv_paired_comparison.csv`](cv_paired_comparison.csv) and analyzed in [`cv_comparison_methodology.md`](cv_comparison_methodology.md).
+
+| Metric | LogReg + Binned & Interactions (Mean ± SD) | Tuned LightGBM + Group Agg (Mean ± SD) | Mean Paired Diff (`LGBM - LR`) | Approx. 95% Nadeau–Bengio CI | Approx. $p$-value ($df=4$) |
+|---|---:|---:|---:|---|---:|
+| **PR-AUC** | `0.2616 ± 0.0297` | `0.2412 ± 0.0178` | `-0.0204` (`-0.020366`) | `[-0.0634, +0.0226]` | `0.2589` |
+| **ROC-AUC** | `0.8011 ± 0.0229` | `0.7988 ± 0.0211` | `-0.0023` (`-0.002312`) | `[-0.0129, +0.0083]` | `0.5778` |
+
+- **Dependence correction:** Because 5-fold CV training sets share 75% of their samples, the intervals above use an **approximate dependence-corrected Nadeau–Bengio resampled $t$-interval** ($\text{SE}_{\text{corr}} = \sqrt{1/5 + 1/4} \cdot s_d$, $df = 4$), which is an approximation rather than an exact test.
+- **Conclusion:** `Tuned LightGBM + Group Aggregation` did **not** outperform `Logistic Regression + Binned & Interactions Only` in mean CV PR-AUC or mean CV ROC-AUC. Neither approximate corrected 95% confidence interval excludes zero, and no statistically significant improvement was established.
+- **CV vs. Validation/Test Generalization:** Five-fold CV evaluates models fitted on 4/5 training folds (`14,000` rows per fold), whereas validation and test evaluations fit on the full `17,500`-row training split; thus, CV and validation/test results measure different aspects of generalization. Final model selection (`Tuned LightGBM + Group Aggregation` over `Tuned LightGBM` without group aggregation) was made on validation data before the single held-out test evaluation, and `Tuned LightGBM + Group Aggregation` remains the final delivered artifact.
 
 ---
 
@@ -137,7 +154,10 @@ Implemented in `src/features.py` (`TelemetryFeatureEngineer`):
 Evaluated on the `validation` split (`3,750` rows) for **Tuned LightGBM (+ Group Aggregation)**:
 
 - **Brier Score:** `0.03251` (Uncalibrated) vs. `0.03219` (5-fold Sigmoid `CalibratedClassifierCV`).
-- Because uncalibrated probabilities are already well-calibrated (`Brier = 0.03251`), the native tree pipeline was preserved for direct TreeSHAP explainability.
+- Because uncalibrated probabilities have nearly the same Brier score (`0.03251` vs. `0.03219`), the native tree pipeline was preserved for direct TreeSHAP explainability.
+
+![Validation Calibration Curve — Tuned LightGBM (+ Group Aggregation)](figures/calibration_curve.png)
+*Figure: Validation-split calibration curve (`n_bins=10`, quantile binning) comparing uncalibrated and 5-fold sigmoid-calibrated probabilities for the final `Tuned LightGBM (+ Group Aggregation)` model.*
 - **Threshold Selection:** Maximizing F1 on `validation` via `precision_recall_curve` selects **`threshold = 0.1197`**, achieving **0.3484 F1** (**0.2610 precision**, **0.5238 recall**, **0.8393 ROC-AUC**, **0.2643 PR-AUC**).
 - **Final Held-Out Test Evaluation (`threshold = 0.1197`):** Accuracy `0.9112`, Precision `0.2075`, Recall `0.4490`, F1 `0.2839`, ROC-AUC `0.7977`, PR-AUC `0.1940` (`TN=3351, FP=252, FN=81, TP=66`), compared against the un-aggregated model (`Accuracy 0.9077`, `Precision 0.1861`, `Recall 0.4014`, `F1 0.2543`, `ROC-AUC 0.7912`, `PR-AUC 0.1872`).
 
@@ -147,7 +167,7 @@ Evaluated on the `validation` split (`3,750` rows) for **Tuned LightGBM (+ Group
 
 TreeSHAP explanations were regenerated on the transformed 48-feature matrix for `test` (`3,750` rows) using the final `Tuned LightGBM (+ Group Aggregation)` model:
 
-- ![SHAP Beeswarm](figures/shap_beeswarm.png)
+- ![SHAP Beeswarm](figures/shap_summary.png)
 - ![SHAP Importance Bar](figures/shap_importance_bar.png)
 - Individual waterfalls: [True Positive](figures/shap_waterfall_tp.png), [False Positive](figures/shap_waterfall_fp.png), [False Negative](figures/shap_waterfall_fn.png).
 
