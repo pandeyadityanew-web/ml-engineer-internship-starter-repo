@@ -33,6 +33,6 @@ where $t_{0.975, \, 4} = 2.776445$, $n_{\text{val}} = 3{,}500$, and $n_{\text{tr
 
 ### Assumptions & Interpretation
 
-1. Assumes fold differences are approximately normally distributed with exchangeable correlation $\approx \frac{n_{\text{val}}}{n_{\text{train}} + n_{\text{val}}} = 0.20$ (exact for $df = 4$ is conservative).
+1. Assumes fold differences are approximately normally distributed with exchangeable correlation $\approx \frac{n_{\text{val}}}{n_{\text{train}} + n_{\text{val}}} = 0.20$; the Nadeau–Bengio corrected resampled $t$-interval is an approximation that uses the $t_{0.975,\,4}$ critical value with four degrees of freedom.
 2. Both 95% confidence intervals span zero (`[-0.0634, +0.0226]` for PR-AUC; `[-0.0129, +0.0083]` for ROC-AUC), and both point estimates are slightly negative.
 3. **Conclusion:** The CV evidence does **not** support a statistically significant improvement—nor any superiority—of `Tuned LightGBM + Group Aggregation` over `Logistic Regression + Binned & Interactions Only` on 5-fold CV.
