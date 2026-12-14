@@ -1,0 +1,15 @@
+# Verified exact dependency versions for Attenomy ML Internship (Python 3.12.10)
+pandas==3.0.6
+numpy==2.5.5
+scikit-learn==1.9.1
+scipy==1.17.1
+matplotlib==3.11.2
+seaborn==0.13.2
+pyarrow==19.0.1
+xgboost==3.4.1
+lightgbm==4.7.0
+shap==0.54.1
+joblib==1.6.0
+pytest==9.2.0
+ruff==0.17.6
+jupyterlab==4.6.7
